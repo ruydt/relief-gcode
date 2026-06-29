@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trình kiểm tra G-code phù điêu</title>
+<style>
+  :root{
+    --bg:#0e1114; --panel:#171b20; --panel2:#1d222a; --line:#2a313b;
+    --ink:#e7ecf2; --dim:#8a96a4; --faint:#5c6672;
+    --go:#37d67a; --go-deep:#0f3d24; --stop:#ff5d54; --stop-deep:#3d1310;
+    --amber:#f0b429; --accent:#4ea3ff;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono","Roboto Mono",Menlo,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);
+       font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1080px;margin:0 auto;padding:28px 22px 80px;}
+
+  header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;
+         border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:22px;}
+  header h1{font-size:18px;font-weight:650;letter-spacing:-.01em;margin:0;}
+  header .crumb{font-family:var(--mono);font-size:11.5px;color:var(--faint);}
+  header .crumb b{color:var(--dim);font-weight:500;}
+
+  .grid{display:grid;grid-template-columns:1.4fr .9fr;gap:22px;align-items:start;}
+  @media(max-width:880px){.grid{grid-template-columns:1fr;}}
+
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;}
+  .card h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;
+           color:var(--dim);margin:0;padding:14px 16px 0;font-weight:600;}
+  .card .body{padding:14px 16px 16px;}
+
+  .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+       gap:12px 14px;}
+  .field{display:flex;flex-direction:column;gap:5px;}
+  .field label{font-size:11.5px;color:var(--dim);}
+  .field .hint{font-size:10.5px;color:var(--faint);}
+  input[type=text],input[type=number],select{
+    background:var(--panel2);border:1px solid var(--line);border-radius:6px;
+    color:var(--ink);font-family:var(--mono);font-size:13px;padding:8px 9px;width:100%;}
+  input:focus,select:focus{outline:none;border-color:var(--accent);
+    box-shadow:0 0 0 2px rgba(78,163,255,.18);}
+  select{cursor:pointer;}
+
+  .filebtn{display:flex;flex-direction:column;gap:5px;}
+  .filebtn input{font-family:var(--sans);font-size:12px;}
+
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;}
+  .seg button{background:var(--panel2);color:var(--dim);border:0;font-family:var(--mono);
+    font-size:12px;padding:8px 14px;cursor:pointer;}
+  .seg button[aria-pressed=true]{background:var(--accent);color:#06223f;font-weight:600;}
+
+  .modebar{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:4px;}
+  .modebar .lbl{font-size:11.5px;color:var(--dim);}
+
+  fieldset{border:0;margin:0;padding:0;}
+  .rough.dim{opacity:.4;pointer-events:none;}
+
+  .chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink);
+       font-family:var(--mono);}
+  .chk input{width:16px;height:16px;accent-color:var(--accent);}
+
+  .runbar{display:flex;gap:12px;align-items:center;margin-top:18px;}
+  .run{background:var(--accent);color:#06223f;border:0;border-radius:8px;
+       font-size:14px;font-weight:650;padding:12px 22px;cursor:pointer;
+       font-family:var(--sans);}
+  .run:disabled{opacity:.55;cursor:default;}
+  .run .spin{display:inline-block;width:13px;height:13px;border:2px solid #06223f;
+    border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite;
+    vertical-align:-2px;margin-right:7px;}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  /* ---- result panel ---- */
+  .verdict{border-radius:10px;padding:16px 18px;margin-bottom:16px;display:none;
+    border:1px solid;}
+  .verdict.show{display:block;}
+  .verdict .tag{font-family:var(--mono);font-size:22px;font-weight:700;letter-spacing:.02em;}
+  .verdict .msg{font-size:13px;margin-top:4px;}
+  .verdict.safe{background:var(--go-deep);border-color:var(--go);}
+  .verdict.safe .tag{color:var(--go);}
+  .verdict.fail{background:var(--stop-deep);border-color:var(--stop);}
+  .verdict.fail .tag{color:var(--stop);}
+  .verdict ul{margin:8px 0 0;padding-left:18px;font-size:12.5px;color:var(--ink);}
+  .verdict li{margin:2px 0;}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);
+    border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-bottom:14px;}
+  .stat{background:var(--panel);padding:10px 12px;}
+  .stat .k{font-size:10.5px;color:var(--faint);text-transform:uppercase;letter-spacing:.06em;}
+  .stat .v{font-family:var(--mono);font-size:15px;color:var(--ink);margin-top:2px;}
+
+  .preview{width:100%;border:1px solid var(--line);border-radius:8px;display:block;
+    background:var(--panel2);margin-bottom:14px;}
+
+  .dlrow{display:flex;gap:10px;align-items:center;}
+  .dlrow input{flex:1;}
+  .dl{background:var(--go);color:#04210f;border:0;border-radius:7px;font-weight:650;
+    padding:10px 16px;cursor:pointer;font-family:var(--sans);font-size:13px;
+    white-space:nowrap;text-decoration:none;display:inline-block;}
+  .dl.disabled{opacity:.4;pointer-events:none;}
+
+  .placeholder{color:var(--faint);font-size:13px;text-align:center;padding:50px 10px;
+    font-family:var(--mono);}
+  .err{color:var(--stop);font-family:var(--mono);font-size:12.5px;margin-top:10px;
+    white-space:pre-wrap;}
+  .note{font-size:11px;color:var(--faint);margin-top:14px;line-height:1.5;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Trình kiểm tra G-code phù điêu</h1>
+    <span class="crumb">bản đồ độ cao <b>&rarr;</b> bù dao drop-cutter <b>&rarr;</b> đường dao đầu cầu <b>&rarr;</b> mô phỏng an toàn</span>
+  </header>
+
+  <div class="grid">
+    <!-- ============ LEFT: form ============ -->
+    <form id="form" class="card">
+      <h2>Đầu vào &amp; tham số</h2>
+      <div class="body">
+
+        <div class="row">
+          <div class="filebtn">
+            <label>Bản đồ độ cao <span style="color:var(--faint)">(trắng = cao) — bắt buộc</span></label>
+            <input type="file" name="depth_map" accept="image/*" required>
+          </div>
+          <div class="filebtn">
+            <label>Ảnh chi tiết mịn <span style="color:var(--faint)">(tùy chọn)</span></label>
+            <input type="file" name="fine_detail" accept="image/*">
+          </div>
+        </div>
+
+        <div style="height:14px"></div>
+
+        <div class="modebar">
+          <div>
+            <div class="lbl">Chiến lược</div>
+            <div class="seg" role="group" id="modeseg">
+              <button type="button" data-mode="single" aria-pressed="true">Một lần dao</button>
+              <button type="button" data-mode="rough_finish" aria-pressed="false">Phá + tinh</button>
+            </div>
+          </div>
+          <div>
+            <div class="lbl">Gốc tọa độ (điểm zero)</div>
+            <div class="seg" role="group" id="originseg">
+              <button type="button" data-origin="center" aria-pressed="true">Tâm</button>
+              <button type="button" data-origin="corner" aria-pressed="false">Góc</button>
+            </div>
+          </div>
+        </div>
+        <input type="hidden" name="mode" id="mode" value="single">
+        <input type="hidden" name="origin" id="origin" value="center">
+
+        <div style="height:16px"></div>
+
+        <!-- geometry + tool -->
+        <div class="row">
+          <div class="field"><label>Bề rộng khắc (mm)</label>
+            <input type="text" name="size_x" value="190"><span class="hint">X/Y của vùng vuông</span></div>
+          <div class="field"><label>Độ sâu phù điêu (mm)</label>
+            <input type="text" name="depth" value="15"><span class="hint">Z trải từ 0 .. &minus;độ sâu</span></div>
+          <div class="field"><label>Đường kính dao đầu cầu (mm)</label>
+            <input type="text" name="tool_dia" value="4"></div>
+          <div class="field"><label>Z an toàn (mm)</label>
+            <input type="text" name="safe_z" value="5"><span class="hint">độ cao chạy nhanh trên phôi</span></div>
+        </div>
+
+        <div style="height:14px"></div>
+
+        <!-- finishing + safety -->
+        <div class="row">
+          <div class="field"><label>Bước ngang tinh (mm)</label>
+            <input type="text" name="finish_stepover" value="0.4"></div>
+          <div class="field"><label>Tốc độ chạy tinh (mm/phút)</label>
+            <input type="text" name="finish_feed" value="2500"></div>
+          <div class="field"><label>Tốc độ ăn dao xuống (mm/phút)</label>
+            <input type="text" name="plunge_feed" value="500"></div>
+          <div class="field"><label>Hạ dao tối đa (mm)</label>
+            <input type="text" name="max_plunge_drop" value="3.0"><span class="hint">nâng dao nếu bề mặt tụt sâu hơn</span></div>
+        </div>
+
+        <div style="height:14px"></div>
+
+        <!-- spindle + detail + sampling -->
+        <div class="row">
+          <div class="field"><label>Trục chính (rpm)</label>
+            <input type="text" name="spindle" value="11000"></div>
+          <div class="field"><label>Cường độ chi tiết mịn</label>
+            <input type="text" name="fine_strength" value="0.06"><span class="hint">cần ảnh phía trên</span></div>
+          <div class="field"><label>Độ phân giải lưới (px)</label>
+            <input type="text" name="grid" value="1024"><span class="hint">cao hơn = sắc nét hơn, chậm hơn</span></div>
+          <div class="field"><label>Dung sai dây cung tinh (mm)</label>
+            <input type="text" name="finish_chord" value="0.015"></div>
+        </div>
+
+        <!-- roughing block (greyed out in single mode) -->
+        <fieldset class="rough dim" id="roughblock">
+          <div style="height:18px"></div>
+          <div style="font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);margin-bottom:10px;">Đường dao phá</div>
+          <div class="row">
+            <div class="field"><label>Bước xuống (mm)</label>
+              <input type="text" name="rough_stepdown" value="1.5"></div>
+            <div class="field"><label>Bước ngang (mm)</label>
+              <input type="text" name="rough_stepover" value="1.6"></div>
+            <div class="field"><label>Lượng dư để lại (mm)</label>
+              <input type="text" name="rough_skin" value="0.5"></div>
+            <div class="field"><label>Tốc độ chạy (mm/phút)</label>
+              <input type="text" name="rough_feed" value="2000"></div>
+            <div class="field"><label>Dung sai dây cung (mm)</label>
+              <input type="text" name="rough_chord" value="0.03"></div>
+          </div>
+        </fieldset>
+
+        <div style="height:18px"></div>
+        <label class="chk"><input type="checkbox" name="coolant" checked> Dung dịch làm mát (M8 / M9)</label>
+
+        <div class="runbar">
+          <button type="submit" class="run" id="runbtn">Tạo &amp; kiểm tra</button>
+          <span id="runhint" style="font-size:12px;color:var(--faint)"></span>
+        </div>
+        <div class="err" id="err"></div>
+      </div>
+    </form>
+
+    <!-- ============ RIGHT: result ============ -->
+    <div class="card">
+      <h2>Kết quả</h2>
+      <div class="body" id="result">
+        <div class="placeholder" id="placeholder">
+          Đặt tham số rồi nhấn<br>Tạo &amp; kiểm tra.
+        </div>
+
+        <div id="resultbody" style="display:none">
+          <div class="verdict" id="verdict">
+            <div class="tag" id="vtag"></div>
+            <div class="msg" id="vmsg"></div>
+            <ul id="vlist"></ul>
+          </div>
+
+          <img class="preview" id="preview" alt="xem trước bản khắc">
+
+          <div class="stats">
+            <div class="stat"><div class="k">Chiều dài cắt</div><div class="v" id="s_len">—</div></div>
+            <div class="stat"><div class="k">Thời gian ước tính</div><div class="v" id="s_time">—</div></div>
+            <div class="stat"><div class="k">Z sâu nhất</div><div class="v" id="s_minz">—</div></div>
+            <div class="stat"><div class="k">Hạ dao tệ nhất</div><div class="v" id="s_dive">—</div></div>
+            <div class="stat"><div class="k">Vết cắt lẹm</div><div class="v" id="s_gouge">—</div></div>
+            <div class="stat"><div class="k">Chạy nhanh không an toàn</div><div class="v" id="s_rapid">—</div></div>
+          </div>
+
+          <div class="dlrow">
+            <input type="text" id="fname" value="relief" placeholder="tên tệp">
+            <a class="dl disabled" id="dl">Tải xuống .nc</a>
+          </div>
+          <div class="note" id="filemeta"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+// segmented controls
+function seg(groupId, hiddenId, attr){
+  const g = $('#'+groupId);
+  g.querySelectorAll('button').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed','false'));
+      b.setAttribute('aria-pressed','true');
+      $('#'+hiddenId).value = b.dataset[attr];
+      if(groupId==='modeseg') toggleRough();
+    });
+  });
+}
+seg('modeseg','mode','mode');
+seg('originseg','origin','origin');
+
+function toggleRough(){
+  const single = $('#mode').value === 'single';
+  $('#roughblock').classList.toggle('dim', single);
+}
+toggleRough();
+
+const form = $('#form');
+form.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const btn = $('#runbtn'), hint = $('#runhint'), err = $('#err');
+  err.textContent='';
+  btn.disabled=true; btn.innerHTML='<span class="spin"></span>Đang tính…';
+  const grid = parseInt(form.grid.value)||1024;
+  hint.textContent = grid>=1024 ? 'độ phân giải cao — có thể mất một phút' : '';
+
+  try{
+    const res = await fetch('/generate',{method:'POST',body:new FormData(form)});
+    const data = await res.json();
+    if(!data.ok){ throw new Error(data.error||'tạo thất bại'); }
+    showResult(data);
+  }catch(ex){
+    err.textContent = 'Lỗi: '+ex.message;
+  }finally{
+    btn.disabled=false; btn.textContent='Tạo & kiểm tra'; hint.textContent='';
+  }
+});
+
+function showResult(d){
+  $('#placeholder').style.display='none';
+  $('#resultbody').style.display='block';
+
+  const v = $('#verdict');
+  v.className = 'verdict show '+(d.verdict==='safe'?'safe':'fail');
+  $('#vtag').textContent = d.verdict==='safe' ? 'OK — an toàn để cắt' : 'KHÔNG CHẠY';
+  $('#vmsg').textContent = d.verdict==='safe'
+    ? 'Mô phỏng không phát hiện vết lẹm, chạy nhanh không an toàn hay hạ dao mạnh.'
+    : 'Trình mô phỏng phát hiện vấn đề. Sửa trước khi gửi sang máy:';
+  const ul=$('#vlist'); ul.innerHTML='';
+  (d.problems||[]).forEach(p=>{const li=document.createElement('li');li.textContent=p;ul.appendChild(li);});
+
+  const r=d.report;
+  $('#s_len').textContent  = r.cut_length_m+' m';
+  $('#s_time').textContent = d.est_min!=null ? d.est_min+' phút' : '—';
+  $('#s_minz').textContent = r.minZ+' mm';
+  $('#s_dive').textContent = r.worst_diagonal_dive+' mm';
+  $('#s_gouge').textContent= r.gouges;
+  $('#s_rapid').textContent= r.unsafe_rapids;
+  $('#s_dive').style.color  = r.worst_diagonal_dive>0 ? 'var(--amber)' : 'var(--ink)';
+  $('#s_gouge').style.color = r.gouges>0 ? 'var(--stop)' : 'var(--go)';
+  $('#s_rapid').style.color = r.unsafe_rapids>0 ? 'var(--stop)' : 'var(--go)';
+
+  $('#preview').src = '/preview.png?t='+Date.now();
+  $('#filemeta').textContent = d.lines.toLocaleString()+' dòng · '+d.size_kb+' KB';
+
+  const dl=$('#dl');
+  dl.classList.toggle('disabled', d.verdict!=='safe');
+  dl.textContent = d.verdict==='safe' ? 'Tải xuống .nc' : 'Đã chặn — sửa lỗi trước';
+  updateDL();
+}
+
+function updateDL(){
+  const name = ($('#fname').value||'relief').trim();
+  $('#dl').href = '/download.nc?name='+encodeURIComponent(name);
+}
+$('#fname').addEventListener('input', updateDL);
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+uploads/*
+output/*
+!uploads/.gitkeep
+!output/.gitkeep
+*.nc
+.DS_Store
+
+*.log
